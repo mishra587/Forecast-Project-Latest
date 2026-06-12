@@ -60,6 +60,11 @@ EMAIL_USE_TLS = os.environ.get('SMTP_USE_TLS', 'True') == 'True'
 EMAIL_USE_SSL = os.environ.get('SMTP_USE_SSL', 'False') == 'True'
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'nvvnforecast@ntpc.co.in')
 
+# SMS Gateway Configuration
+SMS_API_URL = os.environ.get('SMS_API_URL', 'https://api.onex-aura.com/api/sms')
+SMS_API_KEY = os.environ.get('SMS_API_KEY', '')
+SMS_SENDER_ID = os.environ.get('SMS_SENDER_ID', 'NTPCIT')
+SMS_TEMPLATE_ID = os.environ.get('SMS_TEMPLATE_ID', '1307161579157706923')
 
 
 

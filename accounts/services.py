@@ -287,9 +287,52 @@ class AuthService:
         user.last_failed_login = None
         user.save()
 
+        # Enforce mobile number constraint for MFA
+        if not user.mobile_number:
+            raise HttpError(403, "Mobile number is not registered. Please contact administrator to update your profile.")
+
+        from core.utils.otp import OTPManager
+        
+        # Generate temp token and store user mapping
+        temp_token = str(uuid.uuid4())
+        r = OTPManager._redis_client()
+        r.set(f"temp_login_{temp_token}", user.user_id, ex=300)
+
+        # Trigger OTP
+        try:
+            OTPManager.create_and_send_otp(user.user_id, user.mobile_number, action="LOGIN", delivery_type="sms")
+        except ValueError as e:
+            raise HttpError(429, str(e))
+
+        masked_mobile = user.mobile_number[-4:] if len(user.mobile_number) >= 4 else "****"
+        return {
+            "requires_otp": True,
+            "temp_token": temp_token,
+            "message": f"OTP sent to your registered mobile number ending in ******{masked_mobile}"
+        }
+
+    @staticmethod
+    def verify_login_otp(temp_token: str, otp: str, request=None) -> Dict[str, Any]:
+        from core.utils.otp import OTPManager
+        r = OTPManager._redis_client()
+        
+        user_id_bytes = r.get(f"temp_login_{temp_token}")
+        if not user_id_bytes:
+            raise HttpError(401, "Login session expired or invalid. Please login again.")
+        user_id_str = user_id_bytes.decode()
+
+        try:
+            OTPManager.verify_otp(user_id_str, "LOGIN", otp)
+        except ValueError as e:
+            raise HttpError(401, str(e))
+
+        # OTP verified successfully, remove temp token
+        r.delete(f"temp_login_{temp_token}")
+
+        user = User.objects.get(user_id=user_id_str)
         session_id = str(uuid.uuid4())
         
-        # Log login activity
+        # Log login activity now that MFA is passed
         AuthService.log_activity(
             user=user,
             action='LOGIN',
@@ -300,6 +343,24 @@ class AuthService:
         tokens = AuthService._generate_tokens(user, session_id)
         tokens['session_id'] = session_id
         return tokens
+
+    @staticmethod
+    def resend_login_otp(temp_token: str) -> None:
+        from core.utils.otp import OTPManager
+        r = OTPManager._redis_client()
+        
+        user_id_bytes = r.get(f"temp_login_{temp_token}")
+        if not user_id_bytes:
+            raise HttpError(401, "Login session expired or invalid. Please login again.")
+        user_id_str = user_id_bytes.decode()
+
+        user = User.objects.get(user_id=user_id_str)
+
+        try:
+            OTPManager.create_and_send_otp(user.user_id, user.mobile_number, action="LOGIN", delivery_type="sms")
+        except ValueError as e:
+            raise HttpError(429, str(e))
+
 
     @staticmethod
     def logout(user: User, session_id: str = None, request=None):

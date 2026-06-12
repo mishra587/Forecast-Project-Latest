@@ -7,7 +7,8 @@ from .schemas import (
     LoginSchema, TokenSchema, UserOutSchema, UserCreateSchema, 
     UserUpdateSchema, ExpiryExtensionSchema, MessageSchema, UserActivitySchema,
     SendOTPSchema, SuperAdminPasswordResetSchema, SuperAdminProfileUpdateSchema,
-    ActivitySummarySchema, ActivitySummaryQuerySchema, RefreshTokenSchema, VerifyOTPSchema
+    ActivitySummarySchema, ActivitySummaryQuerySchema, RefreshTokenSchema, VerifyOTPSchema,
+    LoginInitiateResponseSchema, VerifyLoginOTPSchema, ResendLoginOTPSchema
 )
 from .services import UserService, AuthService
 from .dependencies import api_auth, is_admin, has_valid_access
@@ -20,18 +21,38 @@ admin_router = Router(tags=["Admin Management"], auth=api_auth)
 
 @auth_router.post(
     "/login", 
-    response=TokenSchema, 
+    response={200: LoginInitiateResponseSchema, 401: MessageSchema, 403: MessageSchema, 429: MessageSchema}, 
     auth=None,
-    summary="User Login",
+    summary="Initiate User Login (MFA)",
     description="""
-    Authenticates a user and returns a pair of JWT tokens (access and refresh).
+    Authenticates a user and triggers a Mobile OTP.
     - **User ID**: Must follow the `user_<state>` format.
     - **Security**: Account will be blocked after 5 failed attempts.
-    - **Response**: Includes tokens, session ID, and user profile.
     """
 )
 def login(request, data: LoginSchema):
     return AuthService.login(data.user_id, data.password, request=request)
+
+@auth_router.post(
+    "/login/verify-otp", 
+    response={200: TokenSchema, 401: MessageSchema}, 
+    auth=None,
+    summary="Verify Login OTP",
+    description="Verifies the OTP sent to the user's mobile and returns JWT tokens."
+)
+def verify_login_otp(request, data: VerifyLoginOTPSchema):
+    return AuthService.verify_login_otp(data.temp_token, data.otp, request=request)
+
+@auth_router.post(
+    "/login/resend-otp", 
+    response={200: MessageSchema, 401: MessageSchema, 429: MessageSchema}, 
+    auth=None,
+    summary="Resend Login OTP",
+    description="Resends the login OTP. Enforces a 60-second cooldown and max 3 resends."
+)
+def resend_login_otp(request, data: ResendLoginOTPSchema):
+    AuthService.resend_login_otp(data.temp_token)
+    return {"message": "OTP resent successfully."}
 
 @auth_router.post(
     "/logout",

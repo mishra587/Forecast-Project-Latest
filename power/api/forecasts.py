@@ -142,66 +142,66 @@ def get_short_term_forecast(
     )
 
 
-@router.get(
-    "/long-term", 
-    response={200: ForecastRangeOut, **ERROR_RESPONSES},
-    summary="Get Long-Term Load Forecast",
-    description="""
-    Generates a daily-summarized forecast for a long period (e.g., 30 or 90 days).
-    - **Logic**: Uses the Facebook Prophet model, which is better for capturing seasonality.
-    - **Pagination**: Supports paginated daily summaries.
-    - **Default**: 30-day range starting from today.
-    """
-)
-@access_valid_required
-@state_access_required()
-def get_long_term_forecast(
-    request, 
-    state_code: str = Query(..., description="ISO code of the state."), 
-    days: int = Query(30, description="Number of days to forecast from today."), 
-    query: PaginationQuery = Query(...)
-):
-    state = get_state(state_code=state_code)
+# @router.get(
+#     "/long-term", 
+#     response={200: ForecastRangeOut, **ERROR_RESPONSES},
+#     summary="Get Long-Term Load Forecast",
+#     description="""
+#     Generates a daily-summarized forecast for a long period (e.g., 30 or 90 days).
+#     - **Logic**: Uses the Facebook Prophet model, which is better for capturing seasonality.
+#     - **Pagination**: Supports paginated daily summaries.
+#     - **Default**: 30-day range starting from today.
+#     """
+# )
+# @access_valid_required
+# @state_access_required()
+# def get_long_term_forecast(
+#     request, 
+#     state_code: str = Query(..., description="ISO code of the state."), 
+#     days: int = Query(30, description="Number of days to forecast from today."), 
+#     query: PaginationQuery = Query(...)
+# ):
+#     state = get_state(state_code=state_code)
 
-    if not state:
-        raise HttpError(status_code=400, message=f"State not found with state code {state_code}.")
+#     if not state:
+#         raise HttpError(status_code=400, message=f"State not found with state code {state_code}.")
 
-    from_date = timezone.now().date()
-    to_date = from_date + timedelta(days=days - 1)
-    return build_long_horizon_forecast_response(
-        state=state, from_date=from_date, to_date=to_date, page=query.page, page_size=query.page_size
-    )
+#     from_date = timezone.now().date()
+#     to_date = from_date + timedelta(days=days - 1)
+#     return build_long_horizon_forecast_response(
+#         state=state, from_date=from_date, to_date=to_date, page=query.page, page_size=query.page_size
+#     )
 
 
-@router.get(
-    "/custom-range",
-    response={200: ForecastRangeOut, **ERROR_RESPONSES},
-    summary="Get Custom Range Forecast",
-    description="""
-    Generates a load forecast for a user-specified date range.
-    - **Logic**: Uses the Prophet model.
-    - **Input**: Requires start and end dates.
-    - **Pagination**: Supports pagination of the daily results.
-    """
-)
-@access_valid_required
-@state_access_required()
-def get_custom_range_forecast(
-    request, 
-    state_code: str = Query(..., description="ISO code of the state."), 
-    query: ForecastDateRangeQuery = Query(...), 
-    pagination: PaginationQuery = Query(...)
-):
-    state = get_state(state_code=state_code)
+# @router.get(
+#     "/custom-range",
+#     response={200: ForecastRangeOut, **ERROR_RESPONSES},
+#     summary="Get Custom Range Forecast",
+#     description="""
+#     Generates a load forecast for a user-specified date range.
+#     - **Logic**: Uses the Prophet model.
+#     - **Input**: Requires start and end dates.
+#     - **Pagination**: Supports pagination of the daily results.
+#     """
+# )
+# @access_valid_required
+# @state_access_required()
+# def get_custom_range_forecast(
+#     request, 
+#     state_code: str = Query(..., description="ISO code of the state."), 
+#     query: ForecastDateRangeQuery = Query(...), 
+#     pagination: PaginationQuery = Query(...)
+# ):
+#     state = get_state(state_code=state_code)
 
-    if not state:
-        raise HttpError(status_code=400, message=f"State not found with state code {state_code}.")
+#     if not state:
+#         raise HttpError(status_code=400, message=f"State not found with state code {state_code}.")
 
-    from_date = query.from_date or timezone.now().date()
-    to_date = query.to_date or from_date
-    return build_long_horizon_forecast_response(
-        state=state, from_date=from_date, to_date=to_date, page=pagination.page, page_size=pagination.page_size
-    )
+#     from_date = query.from_date or timezone.now().date()
+#     to_date = query.to_date or from_date
+#     return build_long_horizon_forecast_response(
+#         state=state, from_date=from_date, to_date=to_date, page=pagination.page, page_size=pagination.page_size
+#     )
 
 
 @router.get(

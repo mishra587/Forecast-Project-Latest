@@ -4,6 +4,8 @@ import secrets
 
 import logging
 import redis
+import requests
+from urllib.parse import quote
 from django.conf import settings
 from django.core.mail import send_mail
 
@@ -39,9 +41,9 @@ class OTPManager:
         return f"otp_attempts_{action}_{user_id}"
     
     @classmethod
-    def create_and_send_otp(cls, user_id: str, email: str, action: str) -> bool:
+    def create_and_send_otp(cls, user_id: str, contact_info: str, action: str, delivery_type: str = "email") -> bool:
         """
-        Creates an OTP, stores it in Redis, and sends an email.
+        Creates an OTP, stores it in Redis, and sends an email or SMS.
         Enforces a rate limit if max attempts are exceeded.
         """
         r = cls._redis_client()
@@ -51,12 +53,80 @@ class OTPManager:
         if attempts >= MAX_OTP_ATTEMPTS:
             logger.warning(f"OTP rate limit exceeded for {user_id} on {action}.")
             raise ValueError("Too many failed OTP attempts. Please try again after 15 minutes.")
-        
+
+        # Cooldown check
+        cooldown_key = f"otp_cooldown_{action}_{user_id}"
+        if r.get(cooldown_key):
+            raise ValueError("Please wait 30 seconds before requesting another OTP.")
+
+        # Max resends check
+        resend_key = f"otp_resends_{action}_{user_id}"
+        resends = int(r.get(resend_key) or 0)
+        if resends >= 3:
+            raise ValueError("Maximum OTP resend attempts reached. Please try again later.")
+
         # Generate and store OTP
         otp_code = cls.generate_otp()
         cache_key = cls._get_cache_key(user_id, action)
         r.set(cache_key, otp_code, ex=OTP_TIMEOUT_SECONDS)
-        
+
+        # Update cooldown and resend counts
+        r.set(cooldown_key, "1", ex=30)
+        r.set(resend_key, resends + 1, ex=RATE_LIMIT_TIMEOUT)
+        if delivery_type == "sms":
+            api_url = getattr(settings, 'SMS_API_URL', 'https://api.onex-aura.com/api/sms')
+            api_key = getattr(settings, 'SMS_API_KEY', '')
+            sender_id = getattr(settings, 'SMS_SENDER_ID', 'NTPCIT')
+            template_id = getattr(settings, 'SMS_TEMPLATE_ID', '1307161579157706923')
+            
+            # Mask number for display in the SMS body (optional, but requested by IT sample)
+            masked_mobile = contact_info
+            if len(masked_mobile) >= 10:
+                masked_mobile = masked_mobile[:3] + "****" + masked_mobile[-3:]
+
+            msg = (
+                f"Message from: NTPC-IT "
+                f"Message To:{masked_mobile} "
+                f"Message: OTP is {otp_code}. NTPC Ltd."
+            )
+
+            full_url = (
+                f"{api_url}"
+                f"?key={api_key}"
+                f"&to={contact_info}"
+                f"&from={sender_id}"
+                f"&body={quote(msg)}"
+                f"&templateid={template_id}"
+            )
+
+            try:
+                response = requests.get(full_url, timeout=10)
+                response.raise_for_status()
+                
+                # Parse JSON response to verify actual success
+                data = response.json()
+                desc = data.get("description", "").lower()
+                
+                # Check for known failure indicators
+                failure_indicators = ["failure", "blacklist", "invalid template", "invalid mobile", "error"]
+                if any(indicator in desc for indicator in failure_indicators):
+                    logger.error(f"SMS Gateway rejected OTP for {user_id}: {desc}")
+                    # Delete the OTP and cooldowns so the user can immediately retry with correct details
+                    r.delete(cache_key)
+                    r.delete(cooldown_key)
+                    r.set(resend_key, resends)  # Revert resend count
+                    raise ValueError(f"SMS Delivery Failed: {data.get('description', 'Unknown Error')}")
+                    
+                logger.info(f"SMS OTP sent successfully to {masked_mobile} for user {user_id}")
+                return True
+                
+            except requests.RequestException as e:
+                logger.error(f"SMS Gateway Network Error for {user_id}: {str(e)}")
+                r.delete(cache_key)
+                r.delete(cooldown_key)
+                r.set(resend_key, resends)
+                raise ValueError("SMS Service is temporarily unavailable. Please try again later.")
+
         # Send email
         subject = f"Your Verification OTP Code"
         if action == "PASSWORD_RESET":
@@ -76,13 +146,13 @@ class OTPManager:
                 subject=subject,
                 message=message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[email],
+                recipient_list=[contact_info],
                 fail_silently=False,
             )
-            logger.info(f"OTP sent successfully to {email} for {user_id} ({action})")
+            logger.info(f"OTP sent successfully to {contact_info} for {user_id} ({action})")
             return True
         except Exception as e:
-            logger.error(f"Failed to send OTP email to {email}: {str(e)}")
+            logger.error(f"Failed to send OTP email to {contact_info}: {str(e)}")
             # Cleanup OTP on failure
             r.delete(cache_key)
             raise Exception("Failed to send OTP email. Please verify SMTP configuration.")

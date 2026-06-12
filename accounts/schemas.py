@@ -47,6 +47,29 @@ class LoginSchema(Schema):
     # No validator here — zero interference with existing login flow
 
 
+class LoginInitiateResponseSchema(Schema):
+    requires_otp: bool = Field(True, description="Indicates if OTP is required.")
+    temp_token: str = Field(..., description="Temporary token for OTP verification.")
+    message: str = Field(..., description="Status message.")
+
+
+class VerifyLoginOTPSchema(Schema):
+    temp_token: str = Field(..., description="Temporary token received from login.")
+    otp: str = Field(..., description="6-digit OTP.")
+
+    @field_validator('otp')
+    @classmethod
+    def validate_otp_format(cls, v: str) -> str:
+        if not v.isdigit() or len(v) != 6:
+            raise ValueError("OTP must be exactly a 6-digit numeric string.")
+        return v
+
+
+class ResendLoginOTPSchema(Schema):
+    temp_token: str = Field(..., description="Temporary token received from login.")
+
+
+
 class TokenSchema(Schema):
     access_token: str = Field(..., description="JWT access token used for authenticated requests.")
     refresh_token: str = Field(..., description="JWT refresh token used to obtain new access tokens.")
